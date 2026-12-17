@@ -1,6 +1,6 @@
 // kaldi-native-fbank/bench/bench-fbank.cc
 //
-// Copyright      2026  Xiaomi Corporation
+// Copyright      2026  Kaspter Ju
 
 /**
  * @file bench-fbank.cc

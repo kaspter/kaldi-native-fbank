@@ -1,6 +1,11 @@
 // kaldi-native-fbank/csrc/simd-kernels.cc
 //
-// Copyright      2026  Xiaomi Corporation
+// Copyright (c)  2022  Xiaomi Corporation (authors: Fangjun Kuang)
+// Copyright      2026  Kaspter Ju
+//
+// The scalar branches are taken from feature-window.cc,
+// feature-functions.cc, mel-computations.cc and kaldi-math.cc of this
+// project and keep their original form.
 
 #include "kaldi-native-fbank/csrc/simd-kernels.h"
 

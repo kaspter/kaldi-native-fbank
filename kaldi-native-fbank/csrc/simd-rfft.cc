@@ -1,6 +1,6 @@
 // kaldi-native-fbank/csrc/simd-rfft.cc
 //
-// Copyright      2026  Xiaomi Corporation
+// Copyright      2026  Kaspter Ju
 
 #include "kaldi-native-fbank/csrc/simd-rfft.h"
 

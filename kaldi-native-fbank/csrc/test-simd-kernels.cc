@@ -1,6 +1,6 @@
 // kaldi-native-fbank/csrc/test-simd-kernels.cc
 //
-// Copyright      2026  Xiaomi Corporation
+// Copyright      2026  Kaspter Ju
 
 #include <algorithm>
 #include <cmath>
