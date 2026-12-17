@@ -19,11 +19,24 @@ set(sources
   online-nemo-fbank.cc
   resample.cc
   rfft.cc
+  simd-kernels.cc
+  simd-rfft.cc
   stft.cc
   whisper-feature.cc
 )
 
+# ON: the ARM kernels (see simd-kernels.h) use NEON when the target enables
+# it. Turn it OFF to build the scalar reference code, which is useful to A/B
+# benchmark the two paths on the same device.
+option(KNF_ENABLE_NEON "Use ARM NEON kernels on targets that enable NEON" ON)
+
 add_library(kaldi-native-fbank-core STATIC ${sources})
+
+if(NOT KNF_ENABLE_NEON)
+  # PUBLIC: the headers select the implementation from this macro, so every
+  # consumer of the core library must see the same value.
+  target_compile_definitions(kaldi-native-fbank-core PUBLIC KNF_USE_NEON=0)
+endif()
 # The static core is linked into the shared python module, so it must be
 # position independent (required on Linux).
 set_target_properties(kaldi-native-fbank-core PROPERTIES
@@ -72,6 +85,8 @@ set(test_srcs
   test-pitch.cc
   test-resample.cc
   test-rfft.cc
+  test-simd-kernels.cc
+  test-simd-rfft.cc
   test-splice.cc
   test-transform.cc
 )

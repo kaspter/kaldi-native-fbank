@@ -30,3 +30,4 @@ docs/build/
 *.dylib
 *.dll
 path.sh
+build-*

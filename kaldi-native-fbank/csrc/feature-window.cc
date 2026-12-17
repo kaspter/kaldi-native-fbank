@@ -17,6 +17,7 @@
 
 #include "kaldi-native-fbank/csrc/kaldi-math.h"
 #include "kaldi-native-fbank/csrc/macros.h"
+#include "kaldi-native-fbank/csrc/simd-kernels.h"
 
 namespace knf {
 
@@ -83,11 +84,7 @@ FeatureWindowFunction::FeatureWindowFunction(const std::vector<float> &window)
     : window_(window) {}
 
 void FeatureWindowFunction::Apply(float *wave) const {
-  int32_t window_size = window_.size();
-  const float *p = window_.data();
-  for (int32_t k = 0; k != window_size; ++k) {
-    wave[k] *= p[k];
-  }
+  VecMulAssign(wave, window_.data(), static_cast<int32_t>(window_.size()));
 }
 
 int64_t FirstSampleOfFrame(int32_t frame, const FrameExtractionOptions &opts) {
@@ -211,25 +208,8 @@ void ExtractWindow(int64_t sample_offset, const std::vector<float> &wave,
   ProcessWindow(opts, window_function, window->data(), log_energy_pre_window);
 }
 
-static void RemoveDcOffset(float *d, int32_t n) {
-  float sum = 0;
-  for (int32_t i = 0; i != n; ++i) {
-    sum += d[i];
-  }
-
-  float mean = sum / n;
-
-  for (int32_t i = 0; i != n; ++i) {
-    d[i] -= mean;
-  }
-}
-
 float InnerProduct(const float *a, const float *b, int32_t n) {
-  float sum = 0;
-  for (int32_t i = 0; i != n; ++i) {
-    sum += a[i] * b[i];
-  }
-  return sum;
+  return VecInnerProduct(a, b, n);
 }
 
 static void Dither(float *d, int32_t n, float dither_value) {
@@ -252,10 +232,7 @@ static void Preemphasize(float *d, int32_t n, float preemph_coeff) {
     throw std::invalid_argument("preemph_coeff must be in [0, 1]");
   }
 
-  for (int32_t i = n - 1; i > 0; --i) {
-    d[i] -= preemph_coeff * d[i - 1];
-  }
-  d[0] -= preemph_coeff * d[0];
+  VecPreemphasize(d, n, preemph_coeff);
 }
 
 void ProcessWindow(const FrameExtractionOptions &opts,
@@ -268,7 +245,7 @@ void ProcessWindow(const FrameExtractionOptions &opts,
   }
 
   if (opts.remove_dc_offset) {
-    RemoveDcOffset(window, frame_length);
+    VecRemoveDcOffset(window, frame_length);
   }
 
   if (log_energy_pre_window != nullptr) {

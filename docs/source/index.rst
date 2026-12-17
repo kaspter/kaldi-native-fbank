@@ -10,5 +10,6 @@ kaldi-native-fbank provides kaldi-compatible feature extraction
 
    intro
    install
+   neon
    python-api/index
    cpp-api/index

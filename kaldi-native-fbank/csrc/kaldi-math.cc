@@ -11,6 +11,8 @@
 #include <cmath>
 #include <mutex>  // NOLINT
 
+#include "kaldi-native-fbank/csrc/simd-kernels.h"
+
 namespace knf {
 
 int Rand(struct RandomState *state) {
@@ -42,10 +44,6 @@ int Rand(struct RandomState *state) {
 // a randomly chosen prime number.
 RandomState::RandomState() : seed(static_cast<unsigned>(Rand()) + 27437) {}
 
-void Sqrt(float *in_out, int32_t n) {
-  for (int32_t i = 0; i != n; ++i) {
-    in_out[i] = std::sqrt(in_out[i]);
-  }
-}
+void Sqrt(float *in_out, int32_t n) { VecSqrt(in_out, n); }
 
 }  // namespace knf
