@@ -107,6 +107,10 @@ class SimdRfft {
   void StageGeneral(float *xr, float *xi, float *yr, float *yi, int32_t l,
                     int32_t mm, const float *wr, const float *wi) const;
 
+  /// Two radix-2 stages fused into one radix-4 pass.
+  void Stage4(float *xr, float *xi, float *yr, float *yi, int32_t l, int32_t mm,
+              const float *wr, const float *wi) const;
+
   /// Turn the m-point complex spectrum into the packed real spectrum.
   void SplitForward(const float *re, const float *im, float *out) const;
 

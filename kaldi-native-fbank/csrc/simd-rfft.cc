@@ -132,16 +132,42 @@ void SimdRfft::ComplexFft(float *re, float *im) {
   int32_t l = m_;
   int32_t mm = 1;
   int32_t stage = 0;
-  while (mm < m_) {
+
+  // The first two stages keep their blocks contiguous and the mm == 1 one
+  // has a loop of its own, so fusing them buys nothing: run them as radix-2.
+  while (mm < 4 && mm < m_) {
     const float *wr = tw_re_.data() + tw_offset_[stage];
     const float *wi = tw_im_.data() + tw_offset_[stage];
-
     if (mm == 1) {
       StageFirst(xr, xi, yr, yi, l, wr, wi);
     } else {
       StageGeneral(xr, xi, yr, yi, l, mm, wr, wi);
     }
+    std::swap(xr, yr);
+    std::swap(xi, yi);
+    l >>= 1;
+    mm <<= 1;
+    ++stage;
+  }
 
+  // From here the blocks are wide enough to be worth a radix-4 pass: the
+  // arithmetic is the same as two radix-2 stages, the traffic is halved.
+  while (mm <= m_ / 4) {
+    const float *wr = tw_re_.data() + tw_offset_[stage];
+    const float *wi = tw_im_.data() + tw_offset_[stage];
+    Stage4(xr, xi, yr, yi, l, mm, wr, wi);
+    std::swap(xr, yr);
+    std::swap(xi, yi);
+    l >>= 2;
+    mm <<= 2;
+    stage += 2;
+  }
+
+  // An odd number of stages leaves at most one radix-2 stage behind.
+  while (mm < m_) {
+    const float *wr = tw_re_.data() + tw_offset_[stage];
+    const float *wi = tw_im_.data() + tw_offset_[stage];
+    StageGeneral(xr, xi, yr, yi, l, mm, wr, wi);
     std::swap(xr, yr);
     std::swap(xi, yi);
     l >>= 1;
@@ -253,6 +279,133 @@ void SimdRfft::StageGeneral(float *xr, float *xi, float *yr, float *yi,
       si[k] = a_i + b_i;
       sr[mm + k] = d_r * wrj - d_i * wij;
       si[mm + k] = d_r * wij + d_i * wrj;
+    }
+  }
+}
+
+void SimdRfft::Stage4(float *xr, float *xi, float *yr, float *yi, int32_t l,
+                      int32_t mm, const float *wr, const float *wi) const {
+  // Two radix-2 stages folded into one pass. The blocks j, j + l/4,
+  // j + l/2 and j + 3l/4 are combined into the output blocks
+  // 4 * mm * j + {0, 1, 2, 3} * mm, so each element is read and written
+  // once instead of twice. The twiddles are W_l^j, W_l^{2j} and W_l^{3j}:
+  // the first two live in the table of this stage, the third is their
+  // product, which costs one product per j and no extra memory.
+  const int32_t l2 = l / 2;
+  const int32_t l4 = l / 4;
+
+  // rot = W_l^{l/4} is -i for the forward transform and +i for the inverse.
+  const float rsign = inverse_ ? -1.0f : 1.0f;
+
+  for (int32_t j = 0; j < l4; ++j) {
+    const float w1r = wr[j];
+    const float w1i = wi[j];
+    const float w2r = wr[2 * j];
+    const float w2i = wi[2 * j];
+    const float w3r = w1r * w2r - w1i * w2i;
+    const float w3i = w1r * w2i + w1i * w2r;
+
+    const float32x4_t w1rv = vdupq_n_f32(w1r);
+    const float32x4_t w1iv = vdupq_n_f32(w1i);
+    const float32x4_t w2rv = vdupq_n_f32(w2r);
+    const float32x4_t w2iv = vdupq_n_f32(w2i);
+    const float32x4_t w3rv = vdupq_n_f32(w3r);
+    const float32x4_t w3iv = vdupq_n_f32(w3i);
+
+    const float *a0r = xr + mm * j;
+    const float *a0i = xi + mm * j;
+    const float *a1r = xr + mm * (j + l4);
+    const float *a1i = xi + mm * (j + l4);
+    const float *a2r = xr + mm * (j + l2);
+    const float *a2i = xi + mm * (j + l2);
+    const float *a3r = xr + mm * (j + 3 * l4);
+    const float *a3i = xi + mm * (j + 3 * l4);
+
+    float *o0r = yr + 4 * mm * j;
+    float *o0i = yi + 4 * mm * j;
+    float *o1r = o0r + mm;
+    float *o1i = o0i + mm;
+    float *o2r = o1r + mm;
+    float *o2i = o1i + mm;
+    float *o3r = o2r + mm;
+    float *o3i = o2i + mm;
+
+    int32_t k = 0;
+    for (; k + 4 <= mm; k += 4) {
+      const float32x4_t a0_r = vld1q_f32(a0r + k);
+      const float32x4_t a0_i = vld1q_f32(a0i + k);
+      const float32x4_t a1_r = vld1q_f32(a1r + k);
+      const float32x4_t a1_i = vld1q_f32(a1i + k);
+      const float32x4_t a2_r = vld1q_f32(a2r + k);
+      const float32x4_t a2_i = vld1q_f32(a2i + k);
+      const float32x4_t a3_r = vld1q_f32(a3r + k);
+      const float32x4_t a3_i = vld1q_f32(a3i + k);
+
+      const float32x4_t u0r = vaddq_f32(a0_r, a2_r);
+      const float32x4_t u0i = vaddq_f32(a0_i, a2_i);
+      const float32x4_t v0r = vsubq_f32(a0_r, a2_r);
+      const float32x4_t v0i = vsubq_f32(a0_i, a2_i);
+      const float32x4_t u1r = vaddq_f32(a1_r, a3_r);
+      const float32x4_t u1i = vaddq_f32(a1_i, a3_i);
+      const float32x4_t v1r = vsubq_f32(a1_r, a3_r);
+      const float32x4_t v1i = vsubq_f32(a1_i, a3_i);
+
+      const float32x4_t s_r = vmulq_n_f32(v1i, rsign);
+      const float32x4_t s_i = vmulq_n_f32(vnegq_f32(v1r), rsign);
+
+      const float32x4_t pr = vaddq_f32(v0r, s_r);
+      const float32x4_t pi = vaddq_f32(v0i, s_i);
+      const float32x4_t qr = vsubq_f32(v0r, s_r);
+      const float32x4_t qi = vsubq_f32(v0i, s_i);
+      const float32x4_t dr = vsubq_f32(u0r, u1r);
+      const float32x4_t di = vsubq_f32(u0i, u1i);
+
+      vst1q_f32(o0r + k, vaddq_f32(u0r, u1r));
+      vst1q_f32(o0i + k, vaddq_f32(u0i, u1i));
+      vst1q_f32(o1r + k, vmlsq_f32(vmulq_f32(pr, w1rv), pi, w1iv));
+      vst1q_f32(o1i + k, vmlaq_f32(vmulq_f32(pr, w1iv), pi, w1rv));
+      vst1q_f32(o2r + k, vmlsq_f32(vmulq_f32(dr, w2rv), di, w2iv));
+      vst1q_f32(o2i + k, vmlaq_f32(vmulq_f32(dr, w2iv), di, w2rv));
+      vst1q_f32(o3r + k, vmlsq_f32(vmulq_f32(qr, w3rv), qi, w3iv));
+      vst1q_f32(o3i + k, vmlaq_f32(vmulq_f32(qr, w3iv), qi, w3rv));
+    }
+
+    for (; k < mm; ++k) {
+      const float a0_r = a0r[k];
+      const float a0_i = a0i[k];
+      const float a1_r = a1r[k];
+      const float a1_i = a1i[k];
+      const float a2_r = a2r[k];
+      const float a2_i = a2i[k];
+      const float a3_r = a3r[k];
+      const float a3_i = a3i[k];
+
+      const float u0r = a0_r + a2_r;
+      const float u0i = a0_i + a2_i;
+      const float v0r = a0_r - a2_r;
+      const float v0i = a0_i - a2_i;
+      const float u1r = a1_r + a3_r;
+      const float u1i = a1_i + a3_i;
+      const float v1r = a1_r - a3_r;
+      const float v1i = a1_i - a3_i;
+
+      const float s_r = rsign * v1i;
+      const float s_i = -rsign * v1r;
+      const float pr = v0r + s_r;
+      const float pi = v0i + s_i;
+      const float qr = v0r - s_r;
+      const float qi = v0i - s_i;
+      const float dr = u0r - u1r;
+      const float di = u0i - u1i;
+
+      o0r[k] = u0r + u1r;
+      o0i[k] = u0i + u1i;
+      o1r[k] = pr * w1r - pi * w1i;
+      o1i[k] = pr * w1i + pi * w1r;
+      o2r[k] = dr * w2r - di * w2i;
+      o2i[k] = dr * w2i + di * w2r;
+      o3r[k] = qr * w3r - qi * w3i;
+      o3i[k] = qr * w3i + qi * w3r;
     }
   }
 }
@@ -409,6 +562,18 @@ void SimdRfft::StageFirst(float *xr, float *xi, float *yr, float *yi, int32_t l,
 void SimdRfft::StageGeneral(float *xr, float *xi, float *yr, float *yi,
                             int32_t l, int32_t mm, const float *wr,
                             const float *wi) const {
+  (void)xr;
+  (void)xi;
+  (void)yr;
+  (void)yi;
+  (void)l;
+  (void)mm;
+  (void)wr;
+  (void)wi;
+}
+
+void SimdRfft::Stage4(float *xr, float *xi, float *yr, float *yi, int32_t l,
+                      int32_t mm, const float *wr, const float *wi) const {
   (void)xr;
   (void)xi;
   (void)yr;
