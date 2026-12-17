@@ -147,3 +147,9 @@ endif()
 include(kissfft)
 include(eigen)
 add_subdirectory(kaldi-native-fbank)
+
+option(KALDI_NATIVE_FBANK_BUILD_BENCH
+       "Whether to build the benchmark tool in bench/" OFF)
+if(KALDI_NATIVE_FBANK_BUILD_BENCH)
+  add_subdirectory(bench)
+endif()

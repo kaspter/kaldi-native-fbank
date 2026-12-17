@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "kaldi-native-fbank/csrc/macros.h"
+#include "kaldi-native-fbank/csrc/simd-rfft.h"
 #include "kiss_fft.h"  // NOLINT(build/include_subdir)
 #include "kiss_fftr.h"  // NOLINT(build/include_subdir)
 
@@ -43,6 +44,13 @@ class Rfft::RfftImpl {
       throw std::invalid_argument("n should be positive");
     }
 
+    // Power-of-two sizes take the NEON path when the build has one; every
+    // other size, and every non-NEON build, keeps kissfft.
+    if (SimdRfft::IsSupported(n_)) {
+      simd_ = std::make_unique<SimdRfft>(n_, inverse_);
+      return;
+    }
+
     // The kissfft plan (factorization and twiddle factors) depends only on n
     // and the direction, so build it once here instead of once per frame.
     cfg_.reset(kiss_fftr_alloc(n_, inverse_ ? 1 : 0, nullptr, nullptr));
@@ -54,6 +62,11 @@ class Rfft::RfftImpl {
   }
 
   void Compute(float *in_out) {
+    if (simd_) {
+      simd_->Compute(in_out);
+      return;
+    }
+
     if (!inverse_) {
       Forward(in_out);
     } else {
@@ -110,9 +123,12 @@ class Rfft::RfftImpl {
   int32_t n_;             ///< Number of fft points.
   bool inverse_ = false;  ///< True for the inverse transform.
 
+  /// Non-null when this transform runs on the NEON path.
+  std::unique_ptr<SimdRfft> simd_;
+
   /// kissfft plan for n_ points in the direction given by inverse_. It also
   /// holds kissfft's internal scratch space, so it is written by every
-  /// Compute() call.
+  /// Compute() call. Null when the NEON path is used.
   std::unique_ptr<std::remove_pointer_t<kiss_fftr_cfg>, CfgDeleter> cfg_;
 
   /// Scratch buffer of n_ / 2 + 1 complex bins: the output of the forward

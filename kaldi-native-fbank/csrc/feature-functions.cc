@@ -26,27 +26,15 @@
 #include <cstdint>
 #include <vector>
 
+#include "kaldi-native-fbank/csrc/simd-kernels.h"
+
 namespace knf {
 
 void ComputePowerSpectrum(std::vector<float> *complex_fft) {
+  // in_out holds [real0, realN/2, real1, im1, real2, im2, ...]; dim / 2 is
+  // the index of the Nyquist bin.
   int32_t dim = complex_fft->size();
-
-  // now we have in complex_fft, first half of complex spectrum
-  // it's stored as [real0, realN/2, real1, im1, real2, im2, ...]
-
-  float *p = complex_fft->data();
-  int32_t half_dim = dim / 2;
-  float first_energy = p[0] * p[0];
-  float last_energy = p[1] * p[1];  // handle this special case
-
-  for (int32_t i = 1; i < half_dim; ++i) {
-    float real = p[i * 2];
-    float im = p[i * 2 + 1];
-    p[i] = real * real + im * im;
-  }
-  p[0] = first_energy;
-  p[half_dim] = last_energy;  // Will actually never be used, and anyway
-  // if the signal has been bandlimited sensibly this should be zero.
+  VecPowerSpectrum(complex_fft->data(), dim / 2);
 }
 
 }  // namespace knf

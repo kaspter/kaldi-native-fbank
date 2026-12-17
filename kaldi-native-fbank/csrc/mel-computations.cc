@@ -30,6 +30,7 @@
 #include "kaldi-native-fbank/csrc/feature-window.h"
 #include "kaldi-native-fbank/csrc/kaldi-math.h"
 #include "kaldi-native-fbank/csrc/macros.h"
+#include "kaldi-native-fbank/csrc/simd-kernels.h"
 
 namespace knf {
 
@@ -482,10 +483,8 @@ void MelBanks::Compute(const float *power_spectrum,
   for (int32_t i = 0; i < num_bins; i++) {
     int32_t offset = bins_[i].first;
     const auto &v = bins_[i].second;
-    float energy = 0;
-    for (int32_t k = 0; k != v.size(); ++k) {
-      energy += v[k] * power_spectrum[k + offset];
-    }
+    float energy = VecMelEnergy(power_spectrum + offset, v.data(),
+                                static_cast<int32_t>(v.size()));
 
     // HTK-like flooring- for testing purposes (we prefer dither)
     if (htk_mode_ && energy < 1.0) {

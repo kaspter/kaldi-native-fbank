@@ -12,6 +12,31 @@ Tested on the following architectures and operating systems:
   - arm
   - aarch64
 
+# ARM NEON acceleration
+
+The fbank/mfcc pipeline has an optional NEON implementation on ARM: the frame
+windowing kernels, the power spectrum, the square root, the mel filterbank and
+a power-of-two real FFT (`SimdRfft`, used for the 512-point frame of a 25 ms
+window at 16 kHz) all have a NEON version, with the scalar code kept as the
+reference. It is selected at compile time:
+
+```bash
+cmake -B build -DKNF_ENABLE_NEON=ON    # default; used when the target has NEON
+cmake -B build -DKNF_ENABLE_NEON=OFF   # scalar reference
+```
+
+NEON is picked up automatically for `aarch64` and for `armv7` builds that pass
+`-mfpu=neon -mfloat-abi=hard`; nothing changes for x86, macOS or Windows, where
+the scalar kernels are compiled. See
+[docs/source/neon.rst](docs/source/neon.rst) for the kernel list, the accuracy
+argument and how to benchmark the two builds on a device:
+
+```bash
+cmake -B build -DKALDI_NATIVE_FBANK_BUILD_BENCH=ON
+cmake --build build
+./build/bin/bench-fbank
+```
+
 # Usage
 
 See the following CMake-based speech recognition (i.e., text-to-speech) projects
